@@ -1,0 +1,118 @@
+name: Build Rashad
+# Builds the private Rashad-shield-dev source on the free public-repo runners.
+# The source is checked out with an encrypted secret and never published; only the built APK/AAB leave the runner.
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publish the release (private APK+AAB on the dev repo, public APK here)"
+        type: boolean
+        default: true
+permissions:
+  contents: write
+concurrency:
+  group: build-rashad
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: AbDO7-coding/Rashad-shield-dev
+          ref: build/dec4
+          token: ${{ secrets.DEV_REPO_PAT }}
+      - name: Remember the exact source commit
+        run: echo "SRC_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Unit tests (calculation, search, pipeline)
+        run: bash run_tests.sh
+      - name: Build the content database (Quran from Tanzil, hadith from open-hadith-data, tafsir from QuranEnc)
+        shell: bash
+        run: python tools/build_content_db.py > content-build.log 2>&1 || { tail -20 content-build.log; exit 1; }
+      - name: Check the generated database independently
+        shell: bash
+        run: python tools/check_content_db.py
+      - name: Build the Shield blocklists (public sources, checked and merged; the build fails if a list is broken)
+        shell: bash
+        run: python tools/fetch_blocklists.py
+      - name: Train the optional on-device domain classifier (the build fails if the data or the self-checks fail)
+        shell: bash
+        run: python tools/train_domain_model.py
+      - name: Fetch the adhan recordings listed in data_sources/adhan_sources.json
+        shell: bash
+        run: python tools/fetch_adhan.py
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: '8.11.1'
+      - name: Fetch whisper.cpp (pinned tag, MIT) and install the NDK and CMake for the on-device recitation engine
+        run: |
+          git clone --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp app/src/main/cpp/whisper.cpp
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.2.12479018" "cmake;3.22.1" > /tmp/sdkm.log 2>&1 || tail -5 /tmp/sdkm.log
+      - name: Apply the Rashad icon pack (replaces the old vector icon files)
+        shell: bash
+        run: |
+          RES=app/src/main/res
+          rm -f $RES/drawable/ic_foreground.xml $RES/drawable/ic_monochrome.xml $RES/drawable/ic_stat_prayer.xml $RES/drawable/ic_mark.xml
+          base64 -d app_icon/icon_pack.b64 | tar xz -C $RES
+      - name: Add the Quran font (Amiri Quran, SIL OFL 1.1) to the assets, checked by hash
+        shell: bash
+        run: |
+          mkdir -p app/src/main/assets/fonts
+          curl -fsSL -o app/src/main/assets/fonts/amiri_quran.ttf https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf
+          curl -fsSL -o app/src/main/assets/fonts/OFL-AmiriQuran.txt https://raw.githubusercontent.com/google/fonts/main/ofl/amiriquran/OFL.txt
+          echo "e2a47644762d16bdfb6d33e0d8db8c6ff30beae84150ef5a705316bbd829455c  app/src/main/assets/fonts/amiri_quran.ttf" | sha256sum -c -
+      - name: Build number and versionCode (continue the dev repo numbering: its last build was 167 / versionCode 235)
+        shell: bash
+        run: |
+          echo "BUILD_NUM=$((GITHUB_RUN_NUMBER + 167))" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$((GITHUB_RUN_NUMBER + 235))" >> "$GITHUB_ENV"
+      - name: Build the APK (full "apk" flavor)
+        shell: bash
+        run: gradle assembleApkDebug --no-daemon > build.log 2>&1 || { grep -nE "error:|FAILED|What went wrong" build.log | head -30; exit 1; }
+      - name: Verify the APK signature
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/apk/debug/app-apk-debug.apk"
+          BUILD_TOOLS="$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | grep -E "Digest|verified" | head -6
+      - name: Name the APK
+        shell: bash
+        run: |
+          VER=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle)
+          NAME="Rashad-${VER}-build${BUILD_NUM}.apk"
+          cp app/build/outputs/apk/apk/debug/app-apk-debug.apk "$NAME"
+          echo "VER=$VER" >> "$GITHUB_ENV"
+          echo "APK_NAME=$NAME" >> "$GITHUB_ENV"
+          ls -l "$NAME"
+      - name: Publish the private release (APK + AAB) on the dev repo
+        if: ${{ inputs.publish_release }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DEV_REPO_PAT }}
+        run: |
+          gh release create "v${VER}-build${BUILD_NUM}" "$APK_NAME" \
+            --repo AbDO7-coding/Rashad-shield-dev \
+            --title "Rashad ${VER} (build ${BUILD_NUM})" \
+            --notes "Build ${BUILD_NUM}, commit ${{ env.SRC_SHA }} (source repo). SHA-256: $(sha256sum "$APK_NAME" | cut -d' ' -f1)"
+          gradle bundlePlayRelease --no-daemon > bundle.log 2>&1 || { tail -15 bundle.log; exit 1; }
+          AAB=$(ls app/build/outputs/bundle/playRelease/*.aab)
+          AAB_NAME="Rashad-${VER}-build${BUILD_NUM}-play.aab"
+          cp "$AAB" "$AAB_NAME"
+          gh release upload "v${VER}-build${BUILD_NUM}" "$AAB_NAME" --repo AbDO7-coding/Rashad-shield-dev
+      - name: Publish the public release (APK only) on this repo
+        if: ${{ inputs.publish_release }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${VER}-build${BUILD_NUM}" "$APK_NAME" \
+            --title "Rashad ${VER} build ${BUILD_NUM}" \
+            --notes "أحدث نسخة من رَشاد. Android APK only."
