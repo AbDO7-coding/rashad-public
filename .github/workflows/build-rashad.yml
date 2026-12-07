@@ -86,7 +86,8 @@ jobs:
         run: |
           APK="app/build/outputs/apk/apk/debug/app-apk-debug.apk"
           BUILD_TOOLS="$(ls -1 "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
-          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" | grep -E "Digest|verified" | head -6
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" > verify.txt 2>&1 || { cat verify.txt; exit 1; }
+          grep -iE "digest|verified" verify.txt | head -6
       - name: Name the APK
         shell: bash
         run: |
