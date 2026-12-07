@@ -119,5 +119,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v${VER}-build${BUILD_NUM}" "$APK_NAME" \
+            --repo "${{ github.repository }}" \
             --title "Rashad ${VER} build ${BUILD_NUM}" \
             --notes "أحدث نسخة من رَشاد. Android APK only."
