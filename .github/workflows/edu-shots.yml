@@ -1,0 +1,69 @@
+name: Learning-centre screenshots
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Dev-repo release tag whose APK is screenshotted (for example v2.5-build169)"
+        type: string
+        default: "v2.5-build169"
+permissions:
+  contents: read
+jobs:
+  shots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out the private source repo (for the ci scripts)
+        uses: actions/checkout@v7
+        with:
+          repository: AbDO7-coding/Rashad-shield-dev
+          token: ${{ secrets.DEV_REPO_PAT }}
+          ref: edu-centre
+      - name: Get the APK from the dev release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DEV_REPO_PAT }}
+        run: |
+          gh release download "${{ inputs.release_tag }}" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.apk'
+          ls -la *.apk
+      - name: Allow the emulator to use hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run the app on an emulator and take the learning-centre screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: default
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 3072M
+          emulator-boot-timeout: 1200
+          force-avd-creation: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
+          disable-animations: true
+          script: bash ci/edurun.sh
+      - name: Upload the screenshots as an artifact
+        uses: actions/upload-artifact@v7
+        continue-on-error: true
+        with:
+          name: edu-shots
+          path: shots/
+          if-no-files-found: error
+      - name: Keep the screenshots on the dev repo preview-shots branch
+        if: always()
+        shell: bash
+        env:
+          DEV_PAT: ${{ secrets.DEV_REPO_PAT }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout --orphan preview-shots-tmp
+          git rm -rf --quiet . || true
+          mkdir -p p
+          echo "edu shots of ${{ inputs.release_tag }} (public run ${{ github.run_number }})" > p/run.txt
+          cp shots/* p/ 2>/dev/null || true
+          git add -f p
+          git commit -m "Learning-centre screenshots of ${{ inputs.release_tag }}"
+          git push -f "https://x-access-token:${DEV_PAT}@github.com/AbDO7-coding/Rashad-shield-dev.git" HEAD:refs/heads/preview-shots
