@@ -8,6 +8,10 @@ on:
         description: "Publish the release (private APK+AAB on the dev repo, public APK here)"
         type: boolean
         default: true
+      public_release:
+        description: "Also publish the APK on this public repo (off = private dev-repo release only)"
+        type: boolean
+        default: true
 permissions:
   contents: write
 concurrency:
@@ -113,7 +117,7 @@ jobs:
           cp "$AAB" "$AAB_NAME"
           gh release upload "v${VER}-build${BUILD_NUM}" "$AAB_NAME" --repo AbDO7-coding/Rashad-shield-dev
       - name: Publish the public release (APK only) on this repo
-        if: ${{ inputs.publish_release }}
+        if: ${{ inputs.publish_release && inputs.public_release }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
