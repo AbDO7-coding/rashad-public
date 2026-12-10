@@ -80,10 +80,13 @@ jobs:
           launch_tab() { adb shell am force-stop app.awqat.prayer; sleep 2; adb shell am start -n app.awqat.prayer/app.awqat.prayer.MainActivity --ez skip_setup true --ei debug_theme 6 --ez debug_dark true --ei debug_tab $1 >> "$LOG" 2>&1; sleep 14; }
 
           launch_tab 0
+          sleep 6
+          adb shell am force-stop app.awqat.prayer >> "$LOG" 2>&1
+          adb shell "run-as app.awqat.prayer sed -i 's/auto_loc_pending\" value=\"true\"/auto_loc_pending\" value=\"false\"/' shared_prefs/*.xml" >> "$LOG" 2>&1
+          launch_tab 0
           shot 01_home_dark
-          down; down; down; shot prayer_table_dark
+          down; down; down; down; down; shot prayer_table_dark
           down; shot prayer_table_dark2
-          down; shot prayer_table_dark3
 
           launch_tab 3
           shot quran_dark
