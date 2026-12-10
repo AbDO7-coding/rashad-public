@@ -81,7 +81,9 @@ jobs:
 
           launch_tab 0
           shot 01_home_dark
-          scrollto "الشروق" && { sleep 1; shot prayer_table_dark; down; shot prayer_table_dark_down; }
+          down; down; down; shot prayer_table_dark
+          down; shot prayer_table_dark2
+          down; shot prayer_table_dark3
 
           launch_tab 3
           shot quran_dark
