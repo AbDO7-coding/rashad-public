@@ -45,7 +45,6 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global window_animation_scale 0
           adb shell appops set app.awqat.prayer SCHEDULE_EXACT_ALARM allow >> "$LOG" 2>&1
-          adb shell appops set app.awqat.prayer USE_EXACT_ALARM allow >> "$LOG" 2>&1
           adb shell appops set app.awqat.prayer SYSTEM_ALERT_WINDOW allow >> "$LOG" 2>&1
           adb shell settings put global hide_error_dialogs 1 >> "$LOG" 2>&1
           adb emu geo fix 5.9 33.9 >> "$LOG" 2>&1
@@ -60,8 +59,7 @@ jobs:
           best = None
           for n in root.iter('node'):
               t = (n.get('text') or '') + ' ' + (n.get('content-desc') or '')
-              ex = len(sys.argv) > 2
-              if (ex and ((n.get('text') or '').strip() == want or (n.get('content-desc') or '').strip() == want)) or (not ex and want in t):
+              if want in t:
                   m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', n.get('bounds') or '')
                   if m:
                       x1, y1, x2, y2 = map(int, m.groups())
@@ -75,34 +73,32 @@ jobs:
           dump() { rm -f /tmp/u.xml; for k in 1 2 3; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull /sdcard/u.xml /tmp/u.xml >/dev/null 2>&1 && [ -s /tmp/u.xml ] && break; sleep 1.5; done; }
           tap() { dump; XY=$(python3 /tmp/find.py "$1"); if [ -n "$XY" ]; then adb shell input tap $XY; echo "tap '$1' -> $XY" >> "$LOG"; sleep 2.5; return 0; fi; echo "NOT FOUND: '$1'" >> "$LOG"; return 1; }
           findtap() { for k in 0 1 2 3 4 5 6 7; do if tap "$1"; then return 0; fi; down; done; return 1; }
+          scrollto() { for k in 1 2 3 4 5 6 7 8; do dump; if python3 /tmp/find.py "$1" >/dev/null 2>&1; then echo "found '$1' after $k swipes" >> "$LOG"; return 0; fi; down; done; echo "NOT FOUND by scrolling: '$1'" >> "$LOG"; return 1; }
           shot() { sleep 1; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1 ($(stat -c %s "$OUT/$1.png") bytes)" >> "$LOG"; }
           down() { adb shell input swipe 540 1700 540 500 350; sleep 1.5; }
-          up() { adb shell input swipe 540 600 540 2000 300; sleep 1; }
-          tab() { case $1 in home) X=972;; quran) X=756;; prayer) X=540;; habits) X=324;; protect) X=108;; esac; adb shell input tap $X 2143; echo "tab $1" >> "$LOG"; sleep 3; }
-          launch() { adb shell am force-stop app.awqat.prayer; sleep 2; adb shell am start -n app.awqat.prayer/app.awqat.prayer.MainActivity --ez skip_setup true --ei debug_theme 6 --ez debug_dark true >> "$LOG" 2>&1; sleep 12; for t in "ليس الآن" "لاحقًا" "متابعة" "حسنًا" "إغلاق" "تخطي"; do tap "$t"; done; tap "رجوع"; sleep 2; }
+          # dark theme 6, and debug_tab opens the screen directly (0 home, 3 Quran, 6 Shield, 7 prayer, 8 habits)
+          launch_tab() { adb shell am force-stop app.awqat.prayer; sleep 2; adb shell am start -n app.awqat.prayer/app.awqat.prayer.MainActivity --ez skip_setup true --ei debug_theme 6 --ez debug_dark true --ei debug_tab $1 >> "$LOG" 2>&1; sleep 14; }
 
-          launch
-          tab home
+          launch_tab 0
           shot 01_home_dark
-          down; shot 01b_home_dark_down
+          scrollto "الشروق" && { sleep 1; shot prayer_table_dark; down; shot prayer_table_dark_down; }
 
-          tab prayer
-          shot prayer_table_dark
-          down; shot prayer_table_dark_down
-          up
-
-          tab quran
-          tap "رجوع"
+          launch_tab 3
           shot quran_dark
+          tap "المصحف" && { sleep 3; shot quran_surahs_dark; tap "الفاتحة" && { sleep 3; shot quran_reader_dark; }; }
 
-          findtap "الأحاديث" && { sleep 3; shot 50_hadith_library_dark; down; shot 50b_hadith_library_dark_down; up; tap "رجوع"; }
+          launch_tab 3
+          findtap "الأحاديث" && { sleep 3; shot 50_hadith_library_dark; }
 
+          launch_tab 3
           findtap "التعليم الديني" && { sleep 3; shot learning_hub_dark; }
 
-          tab protect
+          launch_tab 6
           shot shield_dark
           down; shot shield_dark_down
-          up
+
+          launch_tab 7
+          shot prayer_hub_dark
 
           ls -la "$OUT" >> "$LOG"
           exit 0
