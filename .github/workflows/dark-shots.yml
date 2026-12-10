@@ -1,5 +1,6 @@
 name: Dark-mode screenshots
 # Captures the main screens of the app in dark mode from an APK of the private dev repo, for the website.
+# Temporary: the capture script is written inline here, so nothing in the source repo changes.
 on:
   workflow_dispatch:
     inputs:
@@ -21,6 +22,92 @@ jobs:
         run: |
           gh release download "${{ inputs.release_tag }}" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.apk'
           ls -la *.apk
+      - name: Write the capture script
+        shell: bash
+        run: |
+          cat > /tmp/darkshots.sh <<'EOS'
+          set +e
+          OUT=shots; mkdir -p "$OUT"
+          LOG="$OUT/log.txt"; : > "$LOG"
+          adb kill-server >> "$LOG" 2>&1; adb start-server >> "$LOG" 2>&1
+          for k in $(seq 1 20); do
+            if adb devices | grep -q "device$"; then break; fi
+            adb connect localhost:5555 >> "$LOG" 2>&1; adb reconnect offline >> "$LOG" 2>&1; sleep 3
+          done
+          adb wait-for-device
+          APK=$(ls Rashad-*.apk Mishkat-*.apk 2>/dev/null | head -1)
+          echo "apk=$APK" >> "$LOG"
+          adb install -r -g "$APK" >> "$LOG" 2>&1
+          adb shell pm grant app.awqat.prayer android.permission.POST_NOTIFICATIONS >> "$LOG" 2>&1
+          adb shell pm grant app.awqat.prayer android.permission.ACCESS_FINE_LOCATION >> "$LOG" 2>&1
+          adb shell pm grant app.awqat.prayer android.permission.ACCESS_COARSE_LOCATION >> "$LOG" 2>&1
+          adb shell settings put global animator_duration_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global window_animation_scale 0
+          adb shell appops set app.awqat.prayer SCHEDULE_EXACT_ALARM allow >> "$LOG" 2>&1
+          adb shell appops set app.awqat.prayer USE_EXACT_ALARM allow >> "$LOG" 2>&1
+          adb shell appops set app.awqat.prayer SYSTEM_ALERT_WINDOW allow >> "$LOG" 2>&1
+          adb shell settings put global hide_error_dialogs 1 >> "$LOG" 2>&1
+          adb emu geo fix 5.9 33.9 >> "$LOG" 2>&1
+
+          cat > /tmp/find.py <<'PY'
+          import sys, re, xml.etree.ElementTree as ET
+          want = sys.argv[1]
+          try:
+              root = ET.parse('/tmp/u.xml').getroot()
+          except Exception:
+              sys.exit(1)
+          best = None
+          for n in root.iter('node'):
+              t = (n.get('text') or '') + ' ' + (n.get('content-desc') or '')
+              ex = len(sys.argv) > 2
+              if (ex and ((n.get('text') or '').strip() == want or (n.get('content-desc') or '').strip() == want)) or (not ex and want in t):
+                  m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', n.get('bounds') or '')
+                  if m:
+                      x1, y1, x2, y2 = map(int, m.groups())
+                      if best is None or (x2 - x1) * (y2 - y1) < best[0]:
+                          best = ((x2 - x1) * (y2 - y1), (x1 + x2) // 2, (y1 + y2) // 2)
+          if best:
+              print(best[1], best[2])
+          else:
+              sys.exit(1)
+          PY
+          dump() { rm -f /tmp/u.xml; for k in 1 2 3; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull /sdcard/u.xml /tmp/u.xml >/dev/null 2>&1 && [ -s /tmp/u.xml ] && break; sleep 1.5; done; }
+          tap() { dump; XY=$(python3 /tmp/find.py "$1"); if [ -n "$XY" ]; then adb shell input tap $XY; echo "tap '$1' -> $XY" >> "$LOG"; sleep 2.5; return 0; fi; echo "NOT FOUND: '$1'" >> "$LOG"; return 1; }
+          findtap() { for k in 0 1 2 3 4 5 6 7; do if tap "$1"; then return 0; fi; down; done; return 1; }
+          shot() { sleep 1; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1 ($(stat -c %s "$OUT/$1.png") bytes)" >> "$LOG"; }
+          down() { adb shell input swipe 540 1700 540 500 350; sleep 1.5; }
+          up() { adb shell input swipe 540 600 540 2000 300; sleep 1; }
+          tab() { case $1 in home) X=972;; quran) X=756;; prayer) X=540;; habits) X=324;; protect) X=108;; esac; adb shell input tap $X 2143; echo "tab $1" >> "$LOG"; sleep 3; }
+          launch() { adb shell am force-stop app.awqat.prayer; sleep 2; adb shell am start -n app.awqat.prayer/app.awqat.prayer.MainActivity --ez skip_setup true --ei debug_theme 6 --ez debug_dark true >> "$LOG" 2>&1; sleep 12; for t in "ليس الآن" "لاحقًا" "متابعة" "حسنًا" "إغلاق" "تخطي"; do tap "$t"; done; tap "رجوع"; sleep 2; }
+
+          launch
+          tab home
+          shot 01_home_dark
+          down; shot 01b_home_dark_down
+
+          tab prayer
+          shot prayer_table_dark
+          down; shot prayer_table_dark_down
+          up
+
+          tab quran
+          tap "رجوع"
+          shot quran_dark
+
+          findtap "الأحاديث" && { sleep 3; shot 50_hadith_library_dark; down; shot 50b_hadith_library_dark_down; up; tap "رجوع"; }
+
+          findtap "التعليم الديني" && { sleep 3; shot learning_hub_dark; }
+
+          tab protect
+          shot shield_dark
+          down; shot shield_dark_down
+          up
+
+          ls -la "$OUT" >> "$LOG"
+          exit 0
+          EOS
+          bash -n /tmp/darkshots.sh && echo "script syntax ok"
       - name: Allow the emulator to use hardware acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -38,89 +125,7 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
           disable-animations: true
-          script: |
-            set +e
-            OUT=shots; mkdir -p "$OUT"
-            LOG="$OUT/log.txt"; : > "$LOG"
-            adb kill-server >> "$LOG" 2>&1; adb start-server >> "$LOG" 2>&1
-            for k in $(seq 1 20); do
-              if adb devices | grep -q "device$"; then break; fi
-              adb connect localhost:5555 >> "$LOG" 2>&1; adb reconnect offline >> "$LOG" 2>&1; sleep 3
-            done
-            adb wait-for-device
-            APK=$(ls Rashad-*.apk Mishkat-*.apk 2>/dev/null | head -1)
-            echo "apk=$APK" >> "$LOG"
-            adb install -r -g "$APK" >> "$LOG" 2>&1
-            adb shell pm grant app.awqat.prayer android.permission.POST_NOTIFICATIONS >> "$LOG" 2>&1
-            adb shell pm grant app.awqat.prayer android.permission.ACCESS_FINE_LOCATION >> "$LOG" 2>&1
-            adb shell pm grant app.awqat.prayer android.permission.ACCESS_COARSE_LOCATION >> "$LOG" 2>&1
-            adb shell settings put global animator_duration_scale 0
-            adb shell settings put global transition_animation_scale 0
-            adb shell settings put global window_animation_scale 0
-            adb shell appops set app.awqat.prayer SCHEDULE_EXACT_ALARM allow >> "$LOG" 2>&1
-            adb shell appops set app.awqat.prayer USE_EXACT_ALARM allow >> "$LOG" 2>&1
-            adb shell appops set app.awqat.prayer SYSTEM_ALERT_WINDOW allow >> "$LOG" 2>&1
-            adb shell settings put global hide_error_dialogs 1 >> "$LOG" 2>&1
-            adb emu geo fix 5.9 33.9 >> "$LOG" 2>&1      # Meknes, only so the location screens have a place
-
-            cat > /tmp/find.py <<'PY'
-            import sys, re, xml.etree.ElementTree as ET
-            want = sys.argv[1]
-            try:
-                root = ET.parse('/tmp/u.xml').getroot()
-            except Exception:
-                sys.exit(1)
-            best = None
-            for n in root.iter('node'):
-                t = (n.get('text') or '') + ' ' + (n.get('content-desc') or '')
-                ex = len(sys.argv) > 2
-                if (ex and ((n.get('text') or '').strip() == want or (n.get('content-desc') or '').strip() == want)) or (not ex and want in t):
-                    m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', n.get('bounds') or '')
-                    if m:
-                        x1, y1, x2, y2 = map(int, m.groups())
-                        if best is None or (x2 - x1) * (y2 - y1) < best[0]:
-                            best = ((x2 - x1) * (y2 - y1), (x1 + x2) // 2, (y1 + y2) // 2)
-            if best:
-                print(best[1], best[2])
-            else:
-                sys.exit(1)
-            PY
-            dump() { rm -f /tmp/u.xml; for k in 1 2 3; do adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1; adb pull /sdcard/u.xml /tmp/u.xml >/dev/null 2>&1 && [ -s /tmp/u.xml ] && break; sleep 1.5; done; }
-            tap() { dump; XY=$(python3 /tmp/find.py "$1"); if [ -n "$XY" ]; then adb shell input tap $XY; echo "tap '$1' -> $XY" >> "$LOG"; sleep 2.5; return 0; fi; echo "NOT FOUND: '$1'" >> "$LOG"; return 1; }
-            tapx() { dump; XY=$(python3 /tmp/find.py "$1" exact); if [ -n "$XY" ]; then adb shell input tap $XY; echo "tapx '$1' -> $XY" >> "$LOG"; sleep 2.5; return 0; fi; echo "NOT FOUND exact: '$1'" >> "$LOG"; return 1; }
-            findtap() { for k in 0 1 2 3 4 5 6 7; do if tap "$1"; then return 0; fi; down; done; return 1; }
-            shot() { sleep 1; adb exec-out screencap -p > "$OUT/$1.png"; echo "shot $1 ($(stat -c %s "$OUT/$1.png") bytes)" >> "$LOG"; }
-            down() { adb shell input swipe 540 1700 540 500 350; sleep 1.5; }
-            up() { adb shell input swipe 540 600 540 2000 300; sleep 1; }
-            tab() { case $1 in home) X=972;; quran) X=756;; prayer) X=540;; habits) X=324;; protect) X=108;; esac; adb shell input tap $X 2143; echo "tab $1" >> "$LOG"; sleep 3; }
-            # dark theme 6 is the first night palette; the debug_theme launch without debug_tab lands on the hifz screens, so leave them with "رجوع"
-            launch() { adb shell am force-stop app.awqat.prayer; sleep 2; adb shell am start -n app.awqat.prayer/app.awqat.prayer.MainActivity --ez skip_setup true --ei debug_theme 6 --ez debug_dark true >> "$LOG" 2>&1; sleep 12; for t in "ليس الآن" "لاحقًا" "متابعة" "حسنًا" "إغلاق" "تخطي"; do tap "$t"; done; tap "رجوع"; sleep 2; }
-
-            launch
-            tab home
-            shot 01_home_dark
-            down; shot 01b_home_dark_down
-
-            tab prayer
-            shot prayer_table_dark
-            down; shot prayer_table_dark_down
-            up
-
-            tab quran
-            tap "رجوع"
-            shot quran_dark
-
-            findtap "الأحاديث" && { sleep 3; shot 50_hadith_library_dark; down; shot 50b_hadith_library_dark_down; up; tap "رجوع"; }
-
-            findtap "التعليم الديني" && { sleep 3; shot learning_hub_dark; }
-
-            tab protect
-            shot shield_dark
-            down; shot shield_dark_down
-            up
-
-            ls -la "$OUT" >> "$LOG"
-            exit 0
+          script: bash /tmp/darkshots.sh
       - name: Show the capture log
         if: always()
         shell: bash
