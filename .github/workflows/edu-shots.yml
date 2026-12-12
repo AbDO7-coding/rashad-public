@@ -28,13 +28,14 @@ jobs:
           GH_TOKEN: ${{ secrets.DEV_REPO_PAT }}
           TAG: ${{ inputs.release_tag }}
         run: |
-          if [ -n "$TAG" ]; then
-            gh release download "$TAG" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.apk'
-            echo "SHOTS_TAG=$TAG" >> "$GITHUB_ENV"
-          else
-            gh release download --repo AbDO7-coding/Rashad-shield-dev --pattern '*.apk'
-            echo "SHOTS_TAG=$(gh release list --repo AbDO7-coding/Rashad-shield-dev --limit 1 --json tagName -q '.[0].tagName')" >> "$GITHUB_ENV"
+          # Resolve the tag from the release GitHub marks latest, which is the one gh release
+          # download takes the APK from, so the label on the branch always names the APK it holds.
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --repo AbDO7-coding/Rashad-shield-dev --json tagName -q .tagName)
           fi
+          gh release download "$TAG" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.apk'
+          echo "SHOTS_TAG=$TAG" >> "$GITHUB_ENV"
+          echo "APK is from release $TAG"
           ls -la *.apk
       - name: Allow the emulator to use hardware acceleration
         run: |
