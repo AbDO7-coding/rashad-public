@@ -1,15 +1,20 @@
 name: Learning-centre screenshots
+# Runs by hand, and again automatically after every successful Build Rashad, so the captures never fall behind the code.
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Dev-repo release tag whose APK is screenshotted (for example v2.5-build169)"
+        description: "Dev-repo release tag (leave empty for the newest release)"
         type: string
-        default: "v2.5-build169"
+        default: ""
+  workflow_run:
+    workflows: ["Build Rashad"]
+    types: [completed]
 permissions:
   contents: read
 jobs:
   shots:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -23,8 +28,15 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.DEV_REPO_PAT }}
+          TAG: ${{ inputs.release_tag }}
         run: |
-          gh release download "${{ inputs.release_tag }}" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.apk'
+          if [ -n "$TAG" ]; then
+            gh release download "$TAG" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.apk'
+            echo "SHOTS_TAG=$TAG" >> "$GITHUB_ENV"
+          else
+            gh release download --repo AbDO7-coding/Rashad-shield-dev --pattern '*.apk'
+            echo "SHOTS_TAG=$(gh release list --repo AbDO7-coding/Rashad-shield-dev --limit 1 --json tagName -q '.[0].tagName')" >> "$GITHUB_ENV"
+          fi
           ls -la *.apk
       - name: Allow the emulator to use hardware acceleration
         run: |
@@ -62,8 +74,8 @@ jobs:
           git checkout --orphan preview-shots-tmp
           git rm -rf --quiet . || true
           mkdir -p p
-          echo "edu shots of ${{ inputs.release_tag }} (public run ${{ github.run_number }})" > p/run.txt
+          echo "edu shots of $SHOTS_TAG (public run ${{ github.run_number }})" > p/run.txt
           cp shots/* p/ 2>/dev/null || true
           git add -f p
-          git commit -m "Learning-centre screenshots of ${{ inputs.release_tag }}"
+          git commit -m "Learning-centre screenshots of $SHOTS_TAG"
           git push -f "https://x-access-token:${DEV_PAT}@github.com/AbDO7-coding/Rashad-shield-dev.git" HEAD:refs/heads/preview-shots
