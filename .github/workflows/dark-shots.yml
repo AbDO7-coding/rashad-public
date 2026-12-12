@@ -7,6 +7,10 @@ on:
         description: "Dev-repo release tag whose APK is screenshotted (for example v2.5-build178)"
         type: string
         default: "v2.5-build178"
+      set:
+        description: "Which set: main (the website's dark slots) or tour (t1-t7, one theme each)"
+        type: string
+        default: "main"
 permissions:
   contents: read
 jobs:
@@ -32,7 +36,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Run the app on an emulator and take the dark screenshots
+      - name: Run the app on an emulator and take the screenshots
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -44,10 +48,11 @@ jobs:
           force-avd-creation: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none -camera-front none
           disable-animations: true
-          script: bash ci/darkshots.sh
+          script: bash ci/darkshots.sh ${{ inputs.set }}
       - name: Upload the screenshots as an artifact
+        if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: dark-shots
+          name: dark-shots-${{ inputs.set }}
           path: shots/
           if-no-files-found: error
