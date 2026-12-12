@@ -1,5 +1,6 @@
 name: Learning-centre screenshots
-# Runs by hand, and again automatically after every successful Build Rashad, so the captures never fall behind the code.
+# Runs by hand only. The job needs the source-repo PAT to read the private repo and to push the
+# preview-shots branch, so it is never started unattended.
 on:
   workflow_dispatch:
     inputs:
@@ -7,22 +8,19 @@ on:
         description: "Dev-repo release tag (leave empty for the newest release)"
         type: string
         default: ""
-  workflow_run:
-    workflows: ["Build Rashad"]
-    types: [completed]
 permissions:
   contents: read
 jobs:
   shots:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - name: Check out the private source repo (for the ci scripts)
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: AbDO7-coding/Rashad-shield-dev
           token: ${{ secrets.DEV_REPO_PAT }}
+          persist-credentials: false
           ref: edu-centre
       - name: Get the APK from the dev release
         shell: bash
@@ -44,7 +42,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Run the app on an emulator and take the learning-centre screenshots
-        uses: reactivecircus/android-emulator-runner@v2
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
           api-level: 34
           target: default
@@ -57,14 +55,14 @@ jobs:
           disable-animations: true
           script: bash ci/edurun.sh
       - name: Upload the screenshots as an artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         continue-on-error: true
         with:
           name: edu-shots
           path: shots/
           if-no-files-found: error
       - name: Keep the screenshots on the dev repo preview-shots branch
-        if: always()
+        if: success()
         shell: bash
         env:
           DEV_PAT: ${{ secrets.DEV_REPO_PAT }}
@@ -78,4 +76,7 @@ jobs:
           cp shots/* p/ 2>/dev/null || true
           git add -f p
           git commit -m "Learning-centre screenshots of $SHOTS_TAG"
-          git push -f "https://x-access-token:${DEV_PAT}@github.com/AbDO7-coding/Rashad-shield-dev.git" HEAD:refs/heads/preview-shots
+          # The token is handed to git for this one command through a credential helper and is never
+          # written to .git/config or into a remote URL.
+          git -c credential.helper='!f() { echo username=x-access-token; echo "password=$DEV_PAT"; }; f' \
+            push -f origin HEAD:refs/heads/preview-shots
