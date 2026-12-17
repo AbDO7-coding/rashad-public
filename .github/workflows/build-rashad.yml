@@ -83,6 +83,23 @@ jobs:
           LAST=${LAST:-167}
           echo "BUILD_NUM=$((LAST + 1))" >> "$GITHUB_ENV"
           echo "VERSION_CODE=$((LAST + 69))" >> "$GITHUB_ENV"
+      - name: Restore the signing keystore from secrets (the key is never in the repository)
+        shell: bash
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KS_B64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 is not set: refusing to build an APK that would get a throwaway key and could not install over the released one."
+            exit 1
+          fi
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/rashad.keystore"
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/rashad.keystore" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$KS_ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KS_KEY_PASS" >> "$GITHUB_ENV"
       - name: Build the APK (full "apk" flavor)
         shell: bash
         run: gradle assembleApkDebug --no-daemon > build.log 2>&1 || { grep -nE "error:|FAILED|What went wrong" build.log | head -30; exit 1; }
