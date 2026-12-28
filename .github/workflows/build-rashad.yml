@@ -74,7 +74,7 @@ jobs:
           curl -fsSL -o app/src/main/assets/fonts/amiri_quran.ttf https://github.com/google/fonts/raw/main/ofl/amiriquran/AmiriQuran-Regular.ttf
           curl -fsSL -o app/src/main/assets/fonts/OFL-AmiriQuran.txt https://raw.githubusercontent.com/google/fonts/main/ofl/amiriquran/OFL.txt
           echo "e2a47644762d16bdfb6d33e0d8db8c6ff30beae84150ef5a705316bbd829455c  app/src/main/assets/fonts/amiri_quran.ttf" | sha256sum -c -
-      - name: Build number and versionCode (continue the dev repo numbering; its last build was 167 / versionCode 235)
+      - name: Build number and versionCode (continue the dev repo numbering; the offset keeps the Play versionCode above every build uploaded before 28 Dec 2026, where build 187 was versionCode 255)
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.DEV_REPO_PAT }}
@@ -82,7 +82,7 @@ jobs:
           LAST=$(gh release list --repo AbDO7-coding/Rashad-shield-dev --limit 100 | grep -oE 'build[0-9]+' | grep -oE '[0-9]+' | sort -n | tail -n 1)
           LAST=${LAST:-167}
           echo "BUILD_NUM=$((LAST + 1))" >> "$GITHUB_ENV"
-          echo "VERSION_CODE=$((LAST + 69))" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$((LAST + 113))" >> "$GITHUB_ENV"
       - name: Restore the signing keystore from secrets (the key is never in the repository)
         shell: bash
         env:
