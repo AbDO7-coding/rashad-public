@@ -12,6 +12,10 @@ on:
         description: "Also publish the APK on this public repo (off = private dev-repo release only)"
         type: boolean
         default: true
+      source_ref:
+        description: "Branch or tag of Rashad-shield-dev to build"
+        type: string
+        default: "build/dec4"
 permissions:
   contents: write
 concurrency:
@@ -25,7 +29,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: AbDO7-coding/Rashad-shield-dev
-          ref: build/dec4
+          ref: ${{ inputs.source_ref }}
           token: ${{ secrets.DEV_REPO_PAT }}
           persist-credentials: false
       - name: Remember the exact source commit
