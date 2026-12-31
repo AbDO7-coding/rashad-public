@@ -19,9 +19,9 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.DEV_REPO_PAT }}
-          TAG: ${{ inputs.release_tag }}
         run: |
-          gh release download "$TAG" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.aab'
+          echo "RESULT tag=${{ inputs.release_tag }}"
+          gh release download "${{ inputs.release_tag }}" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.aab'
           AAB=$(ls *.aab | head -n 1)
           unzip -o -j "$AAB" 'META-INF/*' -d sig > /dev/null || true
           SIG=$(ls sig/*.RSA sig/*.EC 2>/dev/null | head -n 1)
