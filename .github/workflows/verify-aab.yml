@@ -27,7 +27,8 @@ jobs:
           if [ "$DL" != "0" ]; then tail -n 12 dl.log; exit 1; fi
           AAB=$(ls *.aab | head -n 1)
           unzip -o -j "$AAB" 'META-INF/*' -d sig > /dev/null || true
-          SIG=$(ls sig/*.RSA sig/*.EC 2>/dev/null | head -n 1)
+          SIG=$(find sig -maxdepth 1 -type f \( -name '*.RSA' -o -name '*.EC' \) | head -n 1)
+          echo "RESULT sig=$SIG"
           openssl pkcs7 -inform DER -in "$SIG" -print_certs -out certs.pem
           echo "RESULT file=$AAB"
           echo "RESULT size=$(stat -c %s "$AAB")"
