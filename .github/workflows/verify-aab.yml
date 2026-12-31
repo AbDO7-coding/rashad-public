@@ -31,9 +31,10 @@ jobs:
           stat -c 'size: %s bytes' "$AAB"
           sha256sum "$AAB"
           mkdir -p sig
-          unzip -o -j "$AAB" 'META-INF/*.RSA' 'META-INF/*.EC' -d sig > /dev/null
+          unzip -o -j "$AAB" 'META-INF/*' -d sig > /dev/null || true
           ls -l sig
-          for f in sig/*; do
+          for f in sig/*.RSA sig/*.EC; do
+            [ -e "$f" ] || continue
             echo "== $f"
             openssl pkcs7 -inform DER -in "$f" -print_certs -out certs.pem
             openssl x509 -in certs.pem -noout -subject -fingerprint -sha256
