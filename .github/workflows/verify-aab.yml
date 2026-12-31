@@ -1,6 +1,6 @@
 name: Verify release AAB certificate
 # One-off read-only check: downloads the Play AAB from a Rashad-shield-dev release and prints
-# its size, sha256 and signing certificate fingerprint, so it can be compared with the pinned value.
+# its size, sha256 and signing certificate fingerprint, so they can be compared with the pinned value.
 on:
   workflow_dispatch:
     inputs:
@@ -15,28 +15,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Download the AAB from the dev release
+      - name: Download and check
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.DEV_REPO_PAT }}
+          TAG: ${{ inputs.release_tag }}
         run: |
-          gh release download "${{ inputs.release_tag }}" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.aab'
-          ls -l
-      - name: Size, sha256 and certificate
-        shell: bash
-        run: |
-          set -e
+          gh release download "$TAG" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.aab'
           AAB=$(ls *.aab | head -n 1)
-          echo "file: $AAB"
-          stat -c 'size: %s bytes' "$AAB"
-          sha256sum "$AAB"
-          mkdir -p sig
           unzip -o -j "$AAB" 'META-INF/*' -d sig > /dev/null || true
-          ls -l sig
-          for f in sig/*.RSA sig/*.EC; do
-            [ -e "$f" ] || continue
-            echo "== $f"
-            openssl pkcs7 -inform DER -in "$f" -print_certs -out certs.pem
-            openssl x509 -in certs.pem -noout -subject -fingerprint -sha256
-          done
-          echo "expected pinned certificate SHA-256: d7c7f53ac85a0f7f65650b428eba7036d75897e94b5529eb67c838b9c3842afc"
+          SIG=$(ls sig/*.RSA sig/*.EC 2>/dev/null | head -n 1)
+          openssl pkcs7 -inform DER -in "$SIG" -print_certs -out certs.pem
+          echo "RESULT file=$AAB"
+          echo "RESULT size=$(stat -c %s "$AAB")"
+          echo "RESULT sha256=$(sha256sum "$AAB" | cut -d' ' -f1)"
+          echo "RESULT subject=$(openssl x509 -in certs.pem -noout -subject | sed 's/^subject=//')"
+          echo "RESULT cert_sha256=$(openssl x509 -in certs.pem -noout -fingerprint -sha256 | sed 's/.*=//;s/://g' | tr 'A-F' 'a-f')"
+          echo "RESULT expected=d7c7f53ac85a0f7f65650b428eba7036d75897e94b5529eb67c838b9c3842afc"
