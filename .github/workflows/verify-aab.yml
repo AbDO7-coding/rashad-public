@@ -1,0 +1,41 @@
+name: Verify release AAB certificate
+# One-off read-only check: downloads the Play AAB from a Rashad-shield-dev release and prints
+# its size, sha256 and signing certificate fingerprint, so it can be compared with the pinned value.
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag in Rashad-shield-dev (for example v2.5-build189)"
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download the AAB from the dev release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.DEV_REPO_PAT }}
+        run: |
+          gh release download "${{ inputs.release_tag }}" --repo AbDO7-coding/Rashad-shield-dev --pattern '*.aab'
+          ls -l
+      - name: Size, sha256 and certificate
+        shell: bash
+        run: |
+          set -e
+          AAB=$(ls *.aab | head -n 1)
+          echo "file: $AAB"
+          stat -c 'size: %s bytes' "$AAB"
+          sha256sum "$AAB"
+          mkdir -p sig
+          unzip -o -j "$AAB" 'META-INF/*.RSA' 'META-INF/*.EC' -d sig > /dev/null
+          ls -l sig
+          for f in sig/*; do
+            echo "== $f"
+            openssl pkcs7 -inform DER -in "$f" -print_certs -out certs.pem
+            openssl x509 -in certs.pem -noout -subject -fingerprint -sha256
+          done
+          echo "expected pinned certificate SHA-256: d7c7f53ac85a0f7f65650b428eba7036d75897e94b5529eb67c838b9c3842afc"
